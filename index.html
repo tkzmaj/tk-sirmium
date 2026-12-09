@@ -56,8 +56,7 @@ function render(){
  el('standings-body').innerHTML=stats.length?stats.map((p,i)=>`<tr><td>${i+1}</td><td>${safe(p.name)}</td><td>${p.played}</td><td>${p.wins}</td><td>${p.losses}</td><td><strong>${p.points}</strong></td></tr>`).join(''):'<tr><td colspan="6">Još nema igrača u ovoj ligi.</td></tr>';
  const leaguePlayers=list;
  el('players-body').innerHTML=leaguePlayers.length?leaguePlayers.map(p=>`<div class="player-row"><strong>${safe(p.name)}</strong><span class="muted">${safe(p.league)} liga</span></div>`).join(''):'<p class="empty">Nema igrača u ovoj ligi.</p>';
- const leagueMatches=matches.filter(m=>m.league===selectedLeague);
- el('matches-body').innerHTML=leagueMatches.length?leagueMatches.map(m=>`<div class="match"><span>${safe(playerName(m.player1_id))} – ${safe(playerName(m.player2_id))}</span><span style="text-align:right"><strong class="score">${safe(m.sets1)} : ${safe(m.sets2)}</strong><br><small class="muted">${m.game_scores?`Gemovi: ${safe(m.game_scores.split(', ').map((v,i)=>m.sets1+m.sets2===3&&i===2?'TB '+v:v).join(' · '))}`:'Gemovi nisu uneti'}</small></span></div>`).join(''):'<p class="empty">Nema mečeva u ovoj ligi.</p>'; 
+ renderMatches();
  const options=players.map(p=>`<option value="${safe(p.id)}">${safe(p.name)} (${safe(p.league)})</option>`).join('');el('p1').innerHTML=options;el('p2').innerHTML=options;if(players.length>1)el('p2').selectedIndex=1;
  renderAdminPlayers();renderAdminLeagues();
 }
