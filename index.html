@@ -22,7 +22,7 @@
 <header><div class="wrap"><div class="eyebrow">🎾 TENISKA LIGA</div><h1>TK ZMAJ</h1><p>Rezultati, mečevi i tabele na jednom mestu.</p><nav><button class="active" data-tab="standings">🏆 Tabela</button><button data-tab="matches">🎾 Mečevi</button><button data-tab="players">👥 Igrači</button><button data-tab="admin">🔐 Admin</button></nav></div></header>
 <main class="wrap"><div id="status" class="notice" role="status"></div>
 <section id="standings" class="panel"><h2>🏆 Tabela lige</h2><nav id="standings-leagues"></nav><div class="scroll"><table><thead><tr><th>#</th><th>Igrač</th><th>Odigrano</th><th>Pobede</th><th>Porazi</th><th>Bodovi</th></tr></thead><tbody id="standings-body"></tbody></table></div></section>
-<section id="matches" class="panel hidden"><h2>🎾 Mečevi</h2><nav id="matches-leagues"></nav><div id="matches-body"></div></section>
+<section id="matches" class="panel hidden"><h2>🎾 Mečevi</h2><p class="muted">Izaberi ligu, a zatim igrača da vidiš sve njegove rezultate.</p><nav id="matches-leagues"></nav><div id="matches-body"></div></section>
 <section id="players" class="panel hidden"><h2>👥 Igrači</h2><nav id="players-leagues"></nav><div id="players-body"></div></section>
 <section id="admin" class="panel hidden"><h2>🔐 Administratorski panel</h2>
 <div id="login"><label for="email">Email</label><input id="email" type="email" autocomplete="username"><label for="password">Lozinka</label><input id="password" type="password" autocomplete="current-password"><p><button class="primary" id="login-btn">Prijavi se</button></p></div>
@@ -40,7 +40,7 @@
 const SUPABASE_URL='https://rdayatukgiwwxlcyzsdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_3L1z1eRIjeOcLByuKEncew_9IBIRdxi';
 const db=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
-let leagues=[],players=[],matches=[],selectedLeague='A',isAdmin=false;
+let leagues=[],players=[],matches=[],selectedLeague='A',selectedMatchesLeague='A',expandedMatchPlayerId=null,isAdmin=false;
 const el=id=>document.getElementById(id);
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function showMessage(m,error=false){el('status').textContent=m;el('status').className='notice '+(error?'error':'');}
@@ -48,7 +48,7 @@ function adminMessage(m,error=false){el('admin-message').textContent=m;el('admin
 const playerName=id=>players.find(p=>String(p.id)===String(id))?.name||'Nepoznat igrač';
 const playerHasMatches=id=>matches.some(m=>String(m.player1_id)===String(id)||String(m.player2_id)===String(id));
 function leagueButtons(containerId){el(containerId).innerHTML=leagues.map(l=>`<button data-pick-league="${safe(l.name)}" class="${l.name===selectedLeague?'active':''}">${safe(l.name)} liga</button>`).join('');}
-function renderLeagueSelectors(){['standings-leagues','matches-leagues','players-leagues'].forEach(leagueButtons);el('new-player-league').innerHTML=leagues.map(l=>`<option value="${safe(l.name)}">${safe(l.name)} liga</option>`).join('');}
+function renderLeagueSelectors(){['standings-leagues','players-leagues'].forEach(leagueButtons);el('matches-leagues').innerHTML=leagues.map(l=>`<button data-match-league="${safe(l.name)}" class="${l.name===selectedMatchesLeague?'active':''}">${safe(l.name)} liga</button>`).join('');el('new-player-league').innerHTML=leagues.map(l=>`<option value="${safe(l.name)}">${safe(l.name)} liga</option>`).join('');}
 function render(){
  renderLeagueSelectors();
  const list=players.filter(p=>p.league===selectedLeague);
@@ -61,12 +61,46 @@ function render(){
  const options=players.map(p=>`<option value="${safe(p.id)}">${safe(p.name)} (${safe(p.league)})</option>`).join('');el('p1').innerHTML=options;el('p2').innerHTML=options;if(players.length>1)el('p2').selectedIndex=1;
  renderAdminPlayers();renderAdminLeagues();
 }
+function renderMatches(){
+ const leaguePlayers=players.filter(p=>p.league===selectedMatchesLeague)
+  .sort((a,b)=>a.name.localeCompare(b.name,'sr'));
+ const playersWithMatches=leaguePlayers.map(p=>({
+  player:p,
+  games:matches.filter(m=>m.league===selectedMatchesLeague&&(String(m.player1_id)===String(p.id)||String(m.player2_id)===String(p.id)))
+ })).filter(x=>x.games.length);
+ if(!playersWithMatches.length){el('matches-body').innerHTML='<p class="empty">Nema igrača sa odigranim mečevima u ovoj ligi.</p>';return;}
+ el('matches-body').innerHTML=playersWithMatches.map(({player,games})=>{
+  const wins=games.filter(m=>(String(m.player1_id)===String(player.id)&&Number(m.sets1)>Number(m.sets2))||(String(m.player2_id)===String(player.id)&&Number(m.sets2)>Number(m.sets1))).length;
+  const opened=String(expandedMatchPlayerId)===String(player.id);
+  const rows=games.map(m=>{
+   const first=String(m.player1_id)===String(player.id);
+   const opponent=playerName(first?m.player2_id:m.player1_id);
+   const ownSets=Number(first?m.sets1:m.sets2),oppSets=Number(first?m.sets2:m.sets1);
+   const raw=(m.game_scores||'').split(',').map(x=>x.trim()).filter(Boolean);
+   const scores=raw.map((v,i)=>{
+    const parts=v.split(':').map(Number);
+    if(parts.length!==2||parts.some(Number.isNaN))return safe(v);
+    const own=parts[first?0:1],opp=parts[first?1:0];
+    return (ownSets+oppSets===3&&i===2?'TB ':'')+own+':'+opp;
+   }).join(' · ');
+   const won=ownSets>oppSets;
+   return `<div class="match"><div class="player-info"><strong>${safe(opponent)}</strong><small>${scores?'Gemovi: '+scores:'Gemovi nisu uneti'}</small></div><div style="text-align:right"><strong class="score">${ownSets} : ${oppSets}</strong><br><small class="${won?'success':'error'}">${won?'Pobeda':'Poraz'}</small></div></div>`;
+  }).join('');
+  return `<div class="panel" style="padding:14px;margin:12px 0"><button type="button" class="match-player-toggle" data-match-player="${safe(player.id)}" aria-expanded="${opened}" style="width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left"><span><strong>${safe(player.name)}</strong><br><small>${games.length} mečeva · ${wins} pobeda · ${games.length-wins} poraza</small></span><span>${opened?'▲':'▼'}</span></button>${opened?`<div style="margin-top:10px">${rows}</div>`:''}</div>`;
+ }).join('');
+}
 function renderAdminPlayers(){if(!isAdmin){el('admin-players').innerHTML='';return;}if(!players.length){el('admin-players').innerHTML='<p class="empty">Nema dodatih igrača.</p>';return;}el('admin-players').innerHTML=players.map(p=>{const n=matches.filter(m=>String(m.player1_id)===String(p.id)||String(m.player2_id)===String(p.id)).length;return `<div class="player-row"><div class="player-info"><strong>${safe(p.name)}</strong><small>${safe(p.league)} liga · ${n} mečeva</small></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="edit-player-btn" data-id="${safe(p.id)}">✏️ Izmeni</button><button class="danger delete-player-btn" data-id="${safe(p.id)}">🗑️ Obriši</button></div></div>`;}).join('');}
 function renderAdminMatches(){if(!isAdmin){el('admin-matches').innerHTML='';return;}const list=matches.slice().sort((a,b)=>String(b.id).localeCompare(String(a.id)));if(!list.length){el('admin-matches').innerHTML='<p class="empty">Još nema sačuvanih mečeva.</p>';return;}el('admin-matches').innerHTML=list.map(m=>`<div class="match"><div><strong>${safe(playerName(m.player1_id))} – ${safe(playerName(m.player2_id))}</strong><br><small class="muted">${safe(m.league)} liga · Gemovi: ${safe(m.game_scores||'nisu uneti')}</small></div><div style="display:flex;align-items:center;gap:9px"><strong class="score">${safe(m.sets1)} : ${safe(m.sets2)}</strong><button class="edit-match-btn" data-id="${safe(m.id)}">✏️ Izmeni</button></div></div>`).join('');}
 function renderAdminLeagues(){if(!isAdmin){el('admin-leagues').innerHTML='';return;}el('admin-leagues').innerHTML=leagues.map(l=>{const n=players.filter(p=>p.league===l.name).length;return `<div class="league-row"><div><strong>${safe(l.name)} liga</strong><div class="muted">${n} igrača</div></div><button class="danger delete-league-btn" data-name="${safe(l.name)}" ${n?'disabled title="Prvo ukloni ili prebaci igrače iz lige"':''}>Obriši ligu</button></div>`;}).join('');}
-async function load(){if(!db){showMessage('Supabase biblioteka nije učitana.',true);return;}try{const [lr,pr,mr]=await Promise.all([db.from('leagues').select('name').order('name'),db.from('players').select('*'),db.from('matches').select('*')]);if(lr.error||pr.error||mr.error){showMessage('Greška pri čitanju baze: '+(lr.error?.message||pr.error?.message||mr.error?.message),true);return;}leagues=lr.data||[];players=pr.data||[];matches=mr.data||[];if(!leagues.length){showMessage('Nema liga u tabeli leagues. Proveri inicijalni SQL.',true);return;}if(!leagues.some(l=>l.name===selectedLeague))selectedLeague=leagues[0].name;render();showMessage('Podaci učitani iz baze.');}catch(e){showMessage('Greška: '+e.message,true);}}
+async function load(){if(!db){showMessage('Supabase biblioteka nije učitana.',true);return;}try{const [lr,pr,mr]=await Promise.all([db.from('leagues').select('name').order('name'),db.from('players').select('*'),db.from('matches').select('*')]);if(lr.error||pr.error||mr.error){showMessage('Greška pri čitanju baze: '+(lr.error?.message||pr.error?.message||mr.error?.message),true);return;}leagues=lr.data||[];players=pr.data||[];matches=mr.data||[];if(!leagues.length){showMessage('Nema liga u tabeli leagues. Proveri inicijalni SQL.',true);return;}if(!leagues.some(l=>l.name===selectedLeague))selectedLeague=leagues[0].name;if(!leagues.some(l=>l.name===selectedMatchesLeague))selectedMatchesLeague=leagues[0].name;render();showMessage('Podaci učitani iz baze.');}catch(e){showMessage('Greška: '+e.message,true);}}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('main section').forEach(x=>x.classList.add('hidden'));el(b.dataset.tab).classList.remove('hidden');});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-pick-league]');if(!b)return;selectedLeague=b.dataset.pickLeague;render();});
+document.addEventListener('click',e=>{
+ const leagueBtn=e.target.closest('[data-match-league]');
+ if(leagueBtn){selectedMatchesLeague=leagueBtn.dataset.matchLeague;expandedMatchPlayerId=null;render();return;}
+ const playerBtn=e.target.closest('[data-match-player]');
+ if(playerBtn){const id=playerBtn.dataset.matchPlayer;expandedMatchPlayerId=String(expandedMatchPlayerId)===String(id)?null:id;renderMatches();}
+});
 async function authState(){if(!db)return;isAdmin=false;try{const {data,error:ae}=await db.auth.getUser();if(ae)adminMessage('Greška prijave: '+ae.message,true);else if(!data.user)adminMessage('Prijavi se da pristupiš admin panelu.');else{const {data:member,error}=await db.from('admins').select('user_id').eq('user_id',data.user.id).maybeSingle();if(error)adminMessage('Greška pri proveri administratorskih prava: '+error.message,true);else if(member){isAdmin=true;adminMessage('Uspešna administratorska prijava!');}else adminMessage('Ovaj nalog nema administratorska prava.',true);}}catch(e){adminMessage('Greška: '+e.message,true);}el('login').classList.toggle('hidden',isAdmin);el('admin-tools').classList.toggle('hidden',!isAdmin);renderAdminPlayers();renderAdminLeagues();renderAdminMatches();}
 el('login-btn').onclick=async()=>{if(!db)return;const b=el('login-btn');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:el('email').value.trim(),password:el('password').value});el('password').value='';if(error){adminMessage('Greška prijave: '+error.message,true);return;}await authState();}catch(e){adminMessage('Greška: '+e.message,true);}finally{b.disabled=false;}};
 el('logout-btn').onclick=async()=>{const {error}=await db.auth.signOut();if(error){adminMessage('Greška odjave: '+error.message,true);return;}await authState();};
