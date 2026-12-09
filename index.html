@@ -60,6 +60,7 @@ function render(){
  const options=players.map(p=>`<option value="${safe(p.id)}">${safe(p.name)} (${safe(p.league)})</option>`).join('');el('p1').innerHTML=options;el('p2').innerHTML=options;if(players.length>1)el('p2').selectedIndex=1;
  renderAdminPlayers();renderAdminLeagues();
 }
+function srCount(n,one,few,many){const x=Math.abs(n)%100,last=x%10;if(x>=11&&x<=14)return many;if(last===1)return one;if(last>=2&&last<=4)return few;return many;}
 function renderMatches(){
  const leaguePlayers=players.filter(p=>p.league===selectedMatchesLeague)
   .sort((a,b)=>a.name.localeCompare(b.name,'sr'));
@@ -85,7 +86,7 @@ function renderMatches(){
    const won=ownSets>oppSets;
    return `<div class="match"><div class="player-info"><strong>${safe(opponent)}</strong><small>${scores?'Gemovi: '+scores:'Gemovi nisu uneti'}</small></div><div style="text-align:right"><strong class="score">${ownSets} : ${oppSets}</strong><br><small class="${won?'success':'error'}">${won?'Pobeda':'Poraz'}</small></div></div>`;
   }).join('');
-  return `<div class="panel" style="padding:14px;margin:12px 0"><button type="button" class="match-player-toggle" data-match-player="${safe(player.id)}" aria-expanded="${opened}" style="width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left"><span><strong>${safe(player.name)}</strong><br><small>${games.length} mečeva · ${wins} pobeda · ${games.length-wins} poraza</small></span><span>${opened?'▲':'▼'}</span></button>${opened?`<div style="margin-top:10px">${rows}</div>`:''}</div>`;
+  return `<div class="panel" style="padding:14px;margin:12px 0"><button type="button" class="match-player-toggle" data-match-player="${safe(player.id)}" aria-expanded="${opened}" style="width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left"><span><strong>${safe(player.name)}</strong><br><small>${games.length} ${srCount(games.length,"meč","meča","mečeva")} · ${wins} ${srCount(wins,"pobeda","pobede","pobeda")} · ${games.length-wins} ${srCount(games.length-wins,"poraz","poraza","poraza")}</small></span><span>${opened?'▲':'▼'}</span></button>${opened?`<div style="margin-top:10px">${rows}</div>`:''}</div>`;
  }).join('');
 }
 function renderAdminPlayers(){if(!isAdmin){el('admin-players').innerHTML='';return;}if(!players.length){el('admin-players').innerHTML='<p class="empty">Nema dodatih igrača.</p>';return;}el('admin-players').innerHTML=players.map(p=>{const n=matches.filter(m=>String(m.player1_id)===String(p.id)||String(m.player2_id)===String(p.id)).length;return `<div class="player-row"><div class="player-info"><strong>${safe(p.name)}</strong><small>${safe(p.league)} liga · ${n} mečeva</small></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="edit-player-btn" data-id="${safe(p.id)}">✏️ Izmeni</button><button class="danger delete-player-btn" data-id="${safe(p.id)}">🗑️ Obriši</button></div></div>`;}).join('');}
